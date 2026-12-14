@@ -549,7 +549,59 @@ def process_simple(source: Image.Image) -> tuple[bytes, str]:
 
     return save_jpeg(canvas), "SIMPLE"
 
+# ============================================================
+# REMOVE BG ONLY
+# Remove background, center garment, preserve proportions
+# ============================================================
 
+def process_remove_bg_only(source: Image.Image) -> tuple[bytes, str]:
+
+    # Originali 1:1 nuotrauka
+    original = source.copy()
+
+    # Sumažiname iki galutinės 2000x2000 raiškos
+    original = original.resize(
+        (CANVAS_SIZE, CANVAS_SIZE),
+        Image.Resampling.LANCZOS,
+    )
+
+    # Pašaliname foną
+    cutout = remove(
+        original,
+        session=session,
+    ).convert("RGBA")
+
+    alpha = cutout.getchannel("A")
+    bbox = alpha.getbbox()
+
+    if bbox is None:
+        raise ValueError(
+            "REMOVE_BG_ONLY: No product detected."
+        )
+
+    # Centruojame drabužį pagal jo kontūrą
+    left, top, right, bottom = bbox
+
+    object_center_x = (left + right) / 2
+    object_center_y = (top + bottom) / 2
+
+    x = round(CANVAS_SIZE / 2 - object_center_x)
+    y = round(CANVAS_SIZE / 2 - object_center_y)
+
+    # Naujas fonas #EDF1EF
+    canvas = Image.new(
+        "RGB",
+        (CANVAS_SIZE, CANVAS_SIZE),
+        BACKGROUND,
+    )
+
+    canvas.paste(
+        cutout,
+        (x, y),
+        cutout,
+    )
+
+    return save_jpeg(canvas), "REMOVE_BG_ONLY"
 
 # ============================================================
 # MAIN PROCESSOR
@@ -571,6 +623,9 @@ def process_image(
     # SMART selects processing automatically for every image.
     if requested_mode == "smart":
         requested_mode = detect_image_type(source)
+
+    if requested_mode == "remove_bg_only":
+        return process_remove_bg_only(source)
 
     if requested_mode == "detail":
 
@@ -643,6 +698,7 @@ def handler(event):
             "smart",
             "detail",
             "detail_bottom",
+            "REMOVE_BG_ONLY",
         }:
 
             return {
