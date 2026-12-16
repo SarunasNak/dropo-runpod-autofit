@@ -554,18 +554,27 @@ def process_simple(source: Image.Image) -> tuple[bytes, str]:
 # Remove background, center garment, preserve proportions
 # ============================================================
 
-def process_remove_bg_only(source: Image.Image) -> tuple[bytes, str]:
 
-    # Originali 1:1 nuotrauka
+def process_remove_bg_only(source: Image.Image) -> tuple[bytes, str]:
+    """
+    Remove background only.
+    Center garment only when needed and safe.
+    No cropping, zooming or additional margins.
+    """
+
     original = source.copy()
 
-    # Sumažiname iki galutinės 2000x2000 raiškos
+    if original.width != original.height:
+        raise ValueError(
+            "REMOVE_BG_ONLY requires a square 1:1 image."
+        )
+
     original = original.resize(
         (CANVAS_SIZE, CANVAS_SIZE),
         Image.Resampling.LANCZOS,
     )
 
-    # Pašaliname foną
+    # Remove background
     cutout = remove(
         original,
         session=session,
@@ -579,16 +588,29 @@ def process_remove_bg_only(source: Image.Image) -> tuple[bytes, str]:
             "REMOVE_BG_ONLY: No product detected."
         )
 
-    # Centruojame drabužį pagal jo kontūrą
     left, top, right, bottom = bbox
 
-    object_center_x = (left + right) / 2
-    object_center_y = (top + bottom) / 2
+    # Calculate optional centering
+    center_x = (left + right) / 2
+    center_y = (top + bottom) / 2
 
-    x = round(CANVAS_SIZE / 2 - object_center_x)
-    y = round(CANVAS_SIZE / 2 - object_center_y)
+    dx = round(CANVAS_SIZE / 2 - center_x)
+    dy = round(CANVAS_SIZE / 2 - center_y)
 
-    # Naujas fonas #EDF1EF
+    # Ignore insignificant differences (2% of canvas)
+    tolerance = round(CANVAS_SIZE * 0.02)
+
+    if abs(dx) <= tolerance:
+        dx = 0
+
+    if abs(dy) <= tolerance:
+        dy = 0
+
+    # Never move any detected garment pixel outside canvas
+    dx = max(-left, min(dx, CANVAS_SIZE - right))
+    dy = max(-top, min(dy, CANVAS_SIZE - bottom))
+
+    # Create uniform background
     canvas = Image.new(
         "RGB",
         (CANVAS_SIZE, CANVAS_SIZE),
@@ -597,11 +619,18 @@ def process_remove_bg_only(source: Image.Image) -> tuple[bytes, str]:
 
     canvas.paste(
         cutout,
-        (x, y),
+        (dx, dy),
         cutout,
     )
 
+    print(
+        f"REMOVE_BG_ONLY: bbox={bbox}, "
+        f"shift=({dx},{dy})",
+        flush=True,
+    )
+
     return save_jpeg(canvas), "REMOVE_BG_ONLY"
+
 
 # ============================================================
 # MAIN PROCESSOR
